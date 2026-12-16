@@ -25,8 +25,8 @@ def run_health_server():
     server.serve_forever()
 
 # ================= CONFIGURATION =================
-BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-OWNER_ID = int(os.getenv("OWNER_ID", os.getenv("ADMIN_ID", "0")))
+BOT_TOKEN = os.getenv("BOT_TOKEN") or "8733566908:AAFhv8yEWwvvp_nJFLZWl6yw9LkscB3qaFw"
+OWNER_ID = int(os.getenv("OWNER_ID") or "8707763476")
 DEFAULT_THRESHOLD = 0.60
 # =================================================
 
@@ -95,7 +95,7 @@ def set_threshold(val: float):
     conn.commit()
 
 def is_authorized(user_id: int) -> bool:
-    if user_id == OWNER_ID:
+    if OWNER_ID != 0 and user_id == OWNER_ID:
         return True
     cursor.execute("SELECT 1 FROM auth_users WHERE user_id=?", (user_id,))
     return cursor.fetchone() is not None
@@ -193,7 +193,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "<b>Owner & Authorized Commands:</b>\n"
         "• <code>/logs</code> — View recent violations & kicks\n"
         "• <code>/stats</code> — View total warnings, kicks & sensitivity\n"
-        "• <code>/setthreshold 0.60</code> — Set detection strictness (0.40 to 0.90)\n"
+        "• <code>/setthreshold 0.60</code> — Set detection strictness (0.30 to 0.95)\n"
         "• <code>/resetwarn</code> (reply to user in group) — Clear user's warning",
         parse_mode="HTML"
     )
@@ -202,7 +202,6 @@ async def auth_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != OWNER_ID:
         return
 
-    target_user = None
     if update.message.reply_to_message:
         target_user = update.message.reply_to_message.from_user
         target_id = target_user.id
@@ -216,7 +215,7 @@ async def auth_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     cursor.execute("REPLACE INTO auth_users (user_id, user_name) VALUES (?, ?)", (target_id, target_name))
     conn.commit()
-    await update.message.reply_text(f"✅ <b>{target_name}</b> (<code>{target_id}</code>) is now authorized to manage bot settings and view logs.", parse_mode="HTML")
+    await update.message.reply_text(f"✅ <b>{target_name}</b> (<code>{target_id}</code>) is now authorized.", parse_mode="HTML")
 
 async def unauth_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != OWNER_ID:
@@ -253,7 +252,7 @@ async def set_threshold_command(update: Update, context: ContextTypes.DEFAULT_TY
         return
 
     if not context.args:
-        await update.message.reply_text(f"🎚️ Current sensitivity threshold: <b>{get_threshold()}</b>\nUsage: <code>/setthreshold 0.60</code> (lower = stricter, higher = more lenient)", parse_mode="HTML")
+        await update.message.reply_text(f"🎚️ Current sensitivity threshold: <b>{get_threshold()}</b>\nUsage: <code>/setthreshold 0.60</code>", parse_mode="HTML")
         return
 
     try:
@@ -262,7 +261,7 @@ async def set_threshold_command(update: Update, context: ContextTypes.DEFAULT_TY
             set_threshold(val)
             await update.message.reply_text(f"✅ Detection threshold updated to <b>{val}</b>.", parse_mode="HTML")
         else:
-            await update.message.reply_text("⚠️ Please choose a value between 0.30 and 0.95.")
+            await update.message.reply_text("⚠️ Choose a value between 0.30 and 0.95.")
     except ValueError:
         await update.message.reply_text("⚠️ Invalid number. Example: `/setthreshold 0.60`")
 
@@ -334,9 +333,7 @@ async def check_group_message(update: Update, context: ContextTypes.DEFAULT_TYPE
     text_content = message.text or message.caption or ""
     bot_username = context.bot.username
 
-    # If Owner or Authorized user tags @BotUsername in a group
     if bot_username and f"@{bot_username.lower()}" in text_content.lower() and is_authorized(user.id):
-        # Quick auth via tagging: "@BotUsername auth" while replying to someone
         if "auth" in text_content.lower() and "unauth" not in text_content.lower() and message.reply_to_message and user.id == OWNER_ID:
             target = message.reply_to_message.from_user
             cursor.execute("REPLACE INTO auth_users (user_id, user_name) VALUES (?, ?)", (target.id, target.first_name))
@@ -363,16 +360,13 @@ async def check_group_message(update: Update, context: ContextTypes.DEFAULT_TYPE
     if chat.type not in ["group", "supergroup"]:
         return
 
-    # Skip Owner and Authorized helpers from scanning
     if is_authorized(user.id):
         return
 
-    # 1. Check text/caption for 18+ spam/keywords
     if text_content and EXPLICIT_KEYWORDS.search(text_content):
         await take_moderation_action(update, context, f"18+ Text/Promo: '{text_content[:35]}...'")
         return
 
-    # 2. Scan photo, sticker, or video/GIF thumbnail
     file_to_download = None
     if message.photo:
         file_to_download = message.photo[-1]
@@ -415,7 +409,7 @@ def main():
     app.add_handler(CommandHandler("logs", view_logs_command))
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, check_group_message))
 
-    print("🚀 Anti-NSFW Guard Bot with Owner & Auth Controls is live...")
+    print("🚀 Anti-NSFW Guard Bot is live...")
     app.run_polling(drop_pending_updates=True)
 
 if __name__ == "__main__":
